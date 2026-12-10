@@ -1,0 +1,58 @@
+diff --git a/rvc_mlx/lib/mlx/attentions.py b/rvc_mlx/lib/mlx/attentions.py
+index 06f5461..1f3d847 100644
+--- a/rvc_mlx/lib/mlx/attentions.py
++++ b/rvc_mlx/lib/mlx/attentions.py
+@@ -1,8 +1,19 @@
+ import math
++from functools import lru_cache
++
+ import mlx.core as mx
+ import mlx.nn as nn
+ from rvc_mlx.lib.mlx.commons import convert_pad_shape
+ 
++
++@lru_cache(maxsize=8)
++def _relative_positions(length, radius):
++    rows = mx.arange(length)[:, None]
++    cols = rows + mx.arange(-radius, radius + 1)[None, :]
++    valid = (cols >= 0) & (cols < length)
++    return rows, mx.clip(cols, 0, length - 1), valid
++
++
+ class MultiHeadAttention(nn.Module):
+     def __init__(
+         self,
+@@ -82,7 +93,20 @@ class MultiHeadAttention(nn.Module):
+         
+         scores = mx.matmul(query / math.sqrt(self.k_channels), key.transpose(0, 1, 3, 2))
+ 
+-        if self.window_size:
++        # The learned relative tables are zero outside the trained radius.
++        # Keep global attention, but avoid padding the tables to 2*T-1 and
++        # multiplying those zeros for every query.
++        compact_relative = (
++            not self.training and self.window_size and t_s == t_t
++            and t_s > 2 * self.window_size + 1
++        )
++        if compact_relative:
++            rows, cols, valid = _relative_positions(t_s, self.window_size)
++            local_scores = self._matmul_with_relative_keys(
++                query / math.sqrt(self.k_channels), self.emb_rel_k
++            )
++            scores = scores.at[:, :, rows, cols].add(mx.where(valid, local_scores, 0))
++        elif self.window_size:
+              # Relative attention implementation omitted for brevity/complexity in initial port 
+              # unless critical. It seems used.
+              # Note: Implementing fully requires custom relative embedding ops.
+@@ -102,7 +126,10 @@ class MultiHeadAttention(nn.Module):
+         output = mx.matmul(p_attn, value)
+         # output: (B, Heads, T_t, k_dim)
+         
+-        if self.window_size:
++        if compact_relative:
++            local_probs = mx.take_along_axis(p_attn, cols[None, None, :, :], axis=-1)
++            output += self._matmul_with_relative_values(mx.where(valid, local_probs, 0), self.emb_rel_v)
++        elif self.window_size:
+             output += self._apply_relative_values(p_attn, t_s)
+             
+         # Reshape back to (B, T_t, C)

@@ -1,0 +1,33 @@
+diff --git a/rvc_mlx/lib/mlx/residuals.py b/rvc_mlx/lib/mlx/residuals.py
+index b30104e..c1fffe4 100644
+--- a/rvc_mlx/lib/mlx/residuals.py
++++ b/rvc_mlx/lib/mlx/residuals.py
+@@ -1,3 +1,5 @@
++from weakref import ref
++
+ import mlx.core as mx
+ import mlx.nn as nn
+ from rvc_mlx.lib.mlx.modules import WaveNet
+@@ -24,6 +26,22 @@ class ResBlock(nn.Module):
+         for i, c in enumerate(self.convs2): setattr(self, f"c2_{i}", c)
+ 
+     def __call__(self, x, x_mask=None):
++        compiled = getattr(self, "_compiled_inference", None)
++        if compiled is not None and not self.training and x_mask is None:
++            return compiled(x)
++        return self._convolve(x, x_mask)
++
++    def prepare_inference(self):
++        # The app calls this after loading frozen weights. The compiled
++        # function may cache their values, so training uses the ordinary path.
++        owner = ref(self)
++
++        def convolve(x):
++            return owner()._convolve(x)
++
++        self._compiled_inference = mx.compile(convolve)
++
++    def _convolve(self, x, x_mask=None):
+         for i in range(len(self.convs1)):
+             c1 = getattr(self, f"c1_{i}")
+             c2 = getattr(self, f"c2_{i}")

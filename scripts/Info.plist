@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>ZundaAudioMac</string>
+    <key>CFBundleIdentifier</key><string>local.zundaaudiomac.app</string>
+    <key>CFBundleName</key><string>ZundaAudioMac</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>26.0</string>
+    <key>NSMicrophoneUsageDescription</key><string>BlackHole 経由のシステム音声をローカルで歌声変換するため、オーディオ入力を使用します。</string>
+    <key>NSAppleEventsUsageDescription</key><string>再生中のSpotifyの曲IDと再生位置を読み取り、ローカルの歌唱音域データに照合します。</string>
+    <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>

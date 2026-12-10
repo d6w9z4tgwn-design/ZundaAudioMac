@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "zundaaudiomac"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "mlx-audio-separator==0.1.20",
+  "mlx==0.32.5",
+  "numpy>=2",
+  "scipy",
+  "sounddevice",
+  "soundfile",
+  "soxr",
+  "librosa",
+  "faiss-cpu",
+  "psutil",
+]
+
+[project.optional-dependencies]
+prepare = ["torch>=2.6", "transformers==4.55.4", "hsvc==2.0.0"]
+duet = ["asteroid==0.7.0"]
+
+[project.scripts]
+zundaaudiomac = "zundaaudiomac.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/zundaaudiomac"]
+
+[tool.uv.sources]
+hsvc = { git = "https://github.com/IAHispano/HSVC.git", rev = "bd9e699fe02dcf34d7e0bf0011df5fae8c1d0a37" }

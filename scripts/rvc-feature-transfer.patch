@@ -1,0 +1,115 @@
+--- a/rvc_mlx/infer/pipeline_mlx.py
++++ b/rvc_mlx/infer/pipeline_mlx.py
+@@ -164,85 +164,36 @@
+         # net_g: Synthesizer (MLX)
+         # audio0: numpy (T,)
+         
+-        # 1. Feature Extraction (Hubert)
+-        audio_mx = mx.array(audio0)[None, :]
+-        feats = self.hubert_model(audio_mx) 
+-        # feats is MLX array. Convert to CPU/Numpy for Faiss
+-        feats_np = np.array(feats) # (1, L, C)
+-        
+-        
+-        # Store raw features BEFORE index retrieval for protection logic
+-        feats0_np = feats_np.copy()
+-        
++        feats = self.hubert_model(mx.array(audio0)[None, :])
++        p_len = min(audio0.shape[0] // self.window, 2 * feats.shape[1])
++        pitch_guidance = pitch is not None and pitchf is not None
++        pitch_mx = mx.array(pitch[:p_len])[None, :] if pitch_guidance else None
++        pitchf_mx = mx.array(pitchf[:p_len])[None, :] if pitch_guidance else None
++
+         if index is not None and index_rate > 0:
+-            # feats_np[0] shape (L, C)
+-            score, ix = index.search(feats_np[0], k=8)
+-            valid = (ix >= 0) & (ix < len(big_npy)) & np.isfinite(score)
+-            weight = np.where(valid, np.square(1 / np.maximum(score, 1e-6)), 0)
+-            totals = weight.sum(axis=1, keepdims=True)
+-            weight /= np.maximum(totals, 1e-30)
+-            # big_npy: (N_vecs, C)
+-            # ix: (L, 8)
+-            # Gather neighbors
+-            
+-            # numpy advanced indexing
+-            # big_npy[ix] -> (L, 8, C)
+-            neighbors = big_npy[np.where(valid, ix, 0)]
+-            
+-            # Weighted sum
+-            # (L, 8, C) * (L, 8, 1) -> sum(1) -> (L, C)
+-            new_feats = np.sum(neighbors * np.expand_dims(weight, axis=2), axis=1)
+-            
+-            # Blend
++            raw = np.array(feats)
++            score, indices = index.search(raw[0], k=8)
++            valid = (indices >= 0) & (indices < len(big_npy)) & np.isfinite(score)
++            weights = np.where(valid, np.square(1 / np.maximum(score, 1e-6)), 0)
++            totals = weights.sum(axis=1, keepdims=True)
++            weights /= np.maximum(totals, 1e-30)
++            neighbors = big_npy[np.where(valid, indices, 0)]
++            nearest = np.sum(neighbors * weights[..., None], axis=1)
+             blend = np.where(totals > 0, index_rate, 0)
+-            feats_np = blend * new_feats + (1 - blend) * feats_np
+-            
+-            # Back to MLX
+-            feats = mx.array(feats_np)
+-            
+-        # 3. Upsample Features
+-        # Original: F.interpolate(permute...)
+-        # features (B, L, C). We need to double L.
+-        # Nearest neighbor upsampling
+-        B, L, C = feats.shape
+-        # Broadcast repeat
+-        # (B, L, 1, C) -> (B, L, 2, C) -> (B, L*2, C)
+-        feats = mx.broadcast_to(feats[:, :, None, :], (B, L, 2, C)).reshape(B, L*2, C)
+-        
+-        # 4. Prepare Pitch
+-        p_len = min(audio0.shape[0] // self.window, feats.shape[1])
+-        feats = feats[:, :p_len, :]
+-        
+-        pitch_guidance = (pitch is not None and pitchf is not None)
+-        
+-        pitch_mx = None
+-        pitchf_mx = None
+-        
+-        if pitch_guidance:
+-            # pitch, pitchf are numpy arrays from get_f0
+-            pitch = pitch[:p_len]
+-            pitchf = pitchf[:p_len]
+-            
+-            # Protection: blend indexed features with raw features for unvoiced segments
+-            if protect < 0.5:
+-                # Create protection mask based on pitch
+-                # pitchff = 1 for voiced (pitchf > 0), protect for unvoiced
++            # MLX stores float64 host arrays as float32. Preserve that rounding
++            # before blending, while keeping lookup and protection on the host.
++            retrieved = (blend * nearest + (1 - blend) * raw).astype(np.float32)
++            if pitch_guidance and protect < 0.5:
+                 retention = protect if protect_curve is None else protect_curve[:p_len]
+-                pitchff = np.where(pitchf > 0, 1.0, retention)
+-                pitchff = pitchff[:, None]  # (L, 1) for broadcasting with (L, C)
+-                
+-                # Get upsampled feats0 (raw features)
+-                feats0_np_up = feats0_np.copy()
+-                B0, L0, C0 = feats0_np_up.shape
+-                feats0_np_up = np.repeat(feats0_np_up, 2, axis=1)[:, :p_len, :]  # Match upsampled length
+-                
+-                # Blend: for unvoiced parts, use more of the raw features
+-                feats_np_current = np.array(feats)
+-                feats_np_current = feats_np_current * pitchff[None, :, :] + feats0_np_up * (1 - pitchff[None, :, :])
+-                feats = mx.array(feats_np_current)
+-            
+-            pitch_mx = mx.array(pitch)[None, :] # (1, L)
+-            pitchf_mx = mx.array(pitchf)[None, :] # (1, L)
++                voiced_weight = np.where(pitchf[:p_len] > 0, 1.0, retention)[None, :, None]
++                raw = np.repeat(raw, 2, axis=1)[:, :p_len, :]
++                retrieved = np.repeat(retrieved, 2, axis=1)[:, :p_len, :]
++                feats = mx.array(retrieved * voiced_weight + raw * (1 - voiced_weight))
++            else:
++                feats = mx.repeat(mx.array(retrieved), 2, axis=1)[:, :p_len, :]
++        else:
++            # Both protect inputs would be the same when retrieval is inactive.
++            feats = mx.repeat(feats, 2, axis=1)[:, :p_len, :]
+ 
+         sid_mx = mx.array(sid)[None] # (1,)
+         

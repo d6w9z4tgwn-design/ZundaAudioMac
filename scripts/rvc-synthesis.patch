@@ -1,0 +1,15 @@
+--- a/rvc_mlx/lib/mlx/synthesizers.py
++++ b/rvc_mlx/lib/mlx/synthesizers.py
+@@ -201,9 +201,9 @@
+         # enc_p returns: m_p (B, C, T), logs_p (B, C, T), x_mask (B, 1, T)
+         m_p, logs_p, x_mask = self.enc_p(phone, pitch, phone_lengths)
+ 
+-        # Expanding m_p with noise
+-        # m_p: (B, C, T), x_mask: (B, 1, T) - broadcasts correctly
+-        z_p = (m_p + mx.exp(logs_p) * mx.random.normal(m_p.shape).astype(m_p.dtype) * 0.0) * x_mask
++        # Sample the learned latent distribution using the RVC inference scale.
++        noise = mx.random.normal(m_p.shape).astype(m_p.dtype)
++        z_p = (m_p + mx.exp(logs_p) * noise * 0.66666) * x_mask
+ 
+         # Rate / time stretching
+         if rate is not None:
